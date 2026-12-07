@@ -1,0 +1,245 @@
+// tests/engine_test.odin
+// 核心引擎与 Tree-sitter 语言插件集成测试：验证 33 条命令语义、可逆栈、多语言 AST 与能力裁剪
+
+package tests
+
+import "../src/engine"
+import "../src/lang"
+import "core:strings"
+import "core:testing"
+
+@(test)
+test_smart_home_and_word_navigation :: proc(t: ^testing.T) {
+	text := "  const helloWorld = 42"
+	sels := []engine.SelectionRange{engine.collapsed(10)}
+
+	// 第一次 Cmd+Left 跳到首个非空白字符（偏移 2）
+	s1 := engine.move_to_line_start(text, sels, false)
+	defer delete(s1)
+	testing.expect_value(t, s1[0].active, 2)
+
+	// 再按一次 Cmd+Left 在偏移 2 与第 0 列之间往返
+	s2 := engine.move_to_line_start(text, s1, false)
+	defer delete(s2)
+	testing.expect_value(t, s2[0].active, 0)
+
+	// Shift+Cmd+Right 向行尾扩展选区
+	s3 := engine.move_to_line_end(text, s1, true)
+	defer delete(s3)
+	testing.expect_value(t, s3[0].anchor, 2)
+	testing.expect_value(t, s3[0].active, len(text))
+
+	// Alt+Right / Alt+Left 词边界跳转
+	w1 := engine.move_word_right(text, s1, false)
+	defer delete(w1)
+	testing.expect_value(t, w1[0].active, 7) // "  const" 末尾
+}
+
+@(test)
+test_line_editing_commands :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	state := engine.create_editor_state("  alpha()\n  beta()\n  gamma()", ts_lang)
+	defer engine.destroy_editor_state(&state)
+
+	// 复制第一行到下方 (Cmd+D)
+	engine.execute_command(&state, .DuplicateLine, false, ts_lang)
+	testing.expect_value(t, state.text, "  alpha()\n  alpha()\n  beta()\n  gamma()")
+
+	// 撤销回到原状 (Cmd+Z)
+	ok := engine.undo_edit(&state, ts_lang)
+	testing.expect(t, ok, "撤销应成功")
+	testing.expect_value(t, state.text, "  alpha()\n  beta()\n  gamma()")
+
+	// 切换行注释 (Cmd+/)
+	engine.execute_command(&state, .ToggleLineComment, false, ts_lang)
+	testing.expect(t, strings.has_prefix(state.text, "  // alpha()"), "应添加行注释")
+
+	// 再次切换取消注释
+	engine.execute_command(&state, .ToggleLineComment, false, ts_lang)
+	testing.expect_value(t, state.text, "  alpha()\n  beta()\n  gamma()")
+
+	// 合并相邻两行 (Shift+Cmd+J)
+	engine.execute_command(&state, .JoinLines, false, ts_lang)
+	testing.expect_value(t, state.text, "  alpha() beta()\n  gamma()")
+
+	// 向下移动行 (Alt+Down)
+	engine.execute_command(&state, .MoveLineDown, false, ts_lang)
+	testing.expect_value(t, state.text, "  gamma()\n  alpha() beta()")
+
+	// 删除当前行 (Cmd+Y)
+	engine.execute_command(&state, .DeleteLine, false, ts_lang)
+	testing.expect_value(t, state.text, "  gamma()")
+
+	// 下方插行与上方插行
+	engine.execute_command(&state, .InsertLineBelow, false, ts_lang)
+	testing.expect_value(t, state.text, "  gamma()\n  ")
+	engine.execute_command(&state, .InsertLineAbove, false, ts_lang)
+	testing.expect_value(t, state.text, "  gamma()\n  \n  ")
+}
+
+@(test)
+test_split_line_and_format_code :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	state := engine.create_editor_state("  helloWorld", ts_lang)
+	defer engine.destroy_editor_state(&state)
+
+	// 光标放在 hello|World 处按 Cmd+Enter，应折成两行但光标仍停留在第一行末尾
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(7)
+	engine.execute_command(&state, .SplitLine, false, ts_lang)
+	testing.expect_value(t, state.text, "  hello\n  World")
+	testing.expect_value(t, state.selections[0].active, 7)
+
+	// 测试代码格式化 (Alt+Cmd+L)
+	state2 := engine.create_editor_state("function f(){\nreturn 1;\n}", ts_lang)
+	defer engine.destroy_editor_state(&state2)
+	engine.execute_command(&state2, .FormatCode, false, ts_lang)
+	testing.expect_value(t, state2.text, "function f(){\n  return 1;\n}\n")
+}
+
+@(test)
+test_reversible_column_carets_and_occurrences :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	state := engine.create_editor_state("itemOne = 1\nitemTwo = 2\nitemThree = 3\nitemOne = 4", ts_lang)
+	defer engine.destroy_editor_state(&state)
+
+	// 向下扩列光标两次，应得到 3 个光标
+	engine.execute_command(&state, .CloneCaretBelow, false, ts_lang)
+	engine.execute_command(&state, .CloneCaretBelow, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 3)
+
+	// 向上收回列光标一次，应可逆地回到 2 个光标而不是向第 0 行上方扩
+	engine.execute_command(&state, .CloneCaretAbove, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 2)
+
+	// 折叠回单光标
+	engine.execute_command(&state, .CollapseToSingleCursor, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 1)
+
+	// Ctrl+G 第一次选中当前单词 "itemOne"，第二次选中下一处 "itemOne"
+	engine.execute_command(&state, .SelectNextOccurrence, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 1)
+	testing.expect_value(t, state.text[state.selections[0].anchor:state.selections[0].active], "itemOne")
+
+	engine.execute_command(&state, .SelectNextOccurrence, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 2)
+
+	// Ctrl+Shift+G 回退上一个匹配项
+	engine.execute_command(&state, .UnselectOccurrence, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 1)
+
+	// Ctrl+Cmd+G 选中全篇全部匹配
+	engine.execute_command(&state, .SelectAllOccurrences, false, ts_lang)
+	testing.expect_value(t, len(state.selections), 2)
+}
+
+@(test)
+test_treesitter_multilang_ast_outline_and_brackets :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+
+	// 1. 验证 TypeScript AST 扩缩选区、括号栈与大纲
+	ts_lang := &reg.languages[0]
+	src := "function demo() {\n  // 注释里的 (假括号) 不干扰\n  const x = [1, 2]\n  return x\n}"
+	state := engine.create_editor_state(src, ts_lang)
+	defer engine.destroy_editor_state(&state)
+
+	testing.expect(t, len(state.outline.items) >= 1, "Tree-sitter 应提取 TypeScript 大纲符号")
+	testing.expect_value(t, state.outline.items[0].name, "demo")
+
+	x_idx := strings.index(src, "return x") + 7
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(x_idx)
+
+	engine.execute_command(&state, .JumpToEnclosingOpenBracket, false, ts_lang)
+	brace_idx := strings.index(src, "{")
+	testing.expect_value(t, state.selections[0].active, brace_idx)
+
+	// Cmd+] 跳到配对右大括号 }
+	engine.execute_command(&state, .JumpToMatchingBracket, false, ts_lang)
+	close_idx := strings.last_index(src, "}")
+	testing.expect_value(t, state.selections[0].active, close_idx)
+
+	// Cmd+E 扩选与 Shift+Cmd+E 缩选可逆
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(x_idx)
+	engine.execute_command(&state, .ExpandSelection, false, ts_lang)
+	expanded := state.selections[0]
+	testing.expect(t, expanded.active - expanded.anchor >= 1, "AST 扩选应扩大选区")
+	engine.execute_command(&state, .ShrinkSelection, false, ts_lang)
+	testing.expect_value(t, state.selections[0].active, x_idx)
+
+	// 2. 验证 Python / Rust / Go Tree-sitter 大纲与高亮均正常工作
+	for idx in ([3]int{1, 2, 3}) {
+		l := &reg.languages[idx]
+		items := l.get_outline_items(l.user_data, l.sample_code)
+		spans := l.get_highlights(l.user_data, l.sample_code)
+		testing.expect(t, len(items) > 0, "多语言大纲应提取出符号")
+		testing.expect(t, len(spans) > 0, "多语言 highlights.scm 应产出高亮片段")
+		engine.free_outline_items(items)
+		delete(spans)
+	}
+}
+
+@(test)
+test_plain_text_capability_pruning :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	plain_lang := &reg.languages[4]
+
+	state := engine.create_editor_state("hello world\n\nsecond paragraph", plain_lang)
+	defer engine.destroy_editor_state(&state)
+
+	testing.expect(t, !engine.is_command_enabled_for_language(.ToggleLineComment, plain_lang), "Plain Text 应禁用行注释")
+	testing.expect(t, !engine.is_command_enabled_for_language(.ShowOutline, plain_lang), "Plain Text 应禁用大纲")
+	testing.expect(t, !engine.is_command_enabled_for_language(.FormatCode, plain_lang), "Plain Text 应禁用格式化")
+
+	consumed := engine.dispatch_key_event(&state, engine.KeyEventInput{key = .Slash, modifiers = {.Meta}}, plain_lang)
+	testing.expect(t, !consumed, "Plain Text 下 Cmd+/ 不应被状态机消费")
+
+	// Plain Text 下 Cmd+E 应退化为 词 -> 行 -> 段落 -> 全文
+	engine.execute_command(&state, .ExpandSelection, false, plain_lang)
+	testing.expect_value(t, state.text[state.selections[0].anchor:state.selections[0].active], "hello")
+	engine.execute_command(&state, .ExpandSelection, false, plain_lang)
+	testing.expect_value(t, state.text[state.selections[0].anchor:state.selections[0].active], "hello world")
+}
+
+@(test)
+test_keymap_exact_priority_and_conflict_detection :: proc(t: ^testing.T) {
+	bindings := engine.create_default_bindings()
+
+	// Shift+Cmd+[ 应优先精确匹配 JumpToInnerBracket，而不是被拆成 Cmd+[ + Shift
+	m, ok := engine.match_command(bindings, true, .Shift, engine.KeyEventInput{key = .LeftBracket, modifiers = {.Shift, .Meta}}, nil)
+	testing.expect(t, ok, "应命中命令")
+	testing.expect_value(t, m.command_id, engine.CommandId.JumpToInnerBracket)
+	testing.expect_value(t, m.extend_selection, false)
+
+	// Shift+Cmd+Left 应剥离 Shift 命中 MoveToLineStart 且 extend_selection=true
+	m2, ok2 := engine.match_command(bindings, true, .Shift, engine.KeyEventInput{key = .Left, modifiers = {.Shift, .Meta}}, nil)
+	testing.expect(t, ok2, "应命中命令")
+	testing.expect_value(t, m2.command_id, engine.CommandId.MoveToLineStart)
+	testing.expect_value(t, m2.extend_selection, true)
+
+	// 冲突检测：把 DuplicateLine 也设为 Cmd+Y，应检测到与 DeleteLine 冲突
+	bindings[.DuplicateLine] = engine.kb(.Y, {.Meta})
+	conflicts := engine.find_conflicts(bindings, .DuplicateLine, nil, context.temp_allocator)
+	testing.expect_value(t, len(conflicts), 1)
+	testing.expect_value(t, conflicts[0], engine.CommandId.DeleteLine)
+}

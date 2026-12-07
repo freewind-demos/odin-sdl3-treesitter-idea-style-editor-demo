@@ -1,0 +1,6 @@
+# 编译产物与系统临时文件
+build/
+*.o
+*.a
+*.dSYM/
+.DS_Store
