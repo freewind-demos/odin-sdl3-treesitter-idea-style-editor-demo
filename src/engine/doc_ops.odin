@@ -1059,8 +1059,24 @@ collect_bracket_pair_ranges :: proc(text: string, non_code: []TextRange, allocat
 	return ranges[:]
 }
 
-// 收集词 -> 行内有效部分 -> 整行 -> 段落 -> 全文的文本层级范围（纯文本兜底及 AST 共同使用）
-collect_text_hierarchy_ranges :: proc(text: string, sel: SelectionRange, allocator := context.temp_allocator) -> []TextRange {
+// 判断文本层级候选是否与结构作用域/括号区间发生跨边界部分重叠
+crosses_structural_boundary :: proc(cand: TextRange, structural: []TextRange) -> bool {
+	for r in structural {
+		if (r.start >= cand.start && r.start < cand.end && r.end > cand.end) ||
+		   (r.start < cand.start && r.end > cand.start && r.end <= cand.end) {
+			return true
+		}
+	}
+	return false
+}
+
+// 收集词 -> 行内有效部分 -> 整行 -> 段落 -> 全文的文本层级范围（自动剔除跨 AST/括号边界的半截行或段落）
+collect_text_hierarchy_ranges :: proc(
+	text: string,
+	sel: SelectionRange,
+	structural: []TextRange = nil,
+	allocator := context.temp_allocator,
+) -> []TextRange {
 	candidates := make([dynamic]TextRange, allocator)
 	ordered := to_ordered_range(sel, text)
 
@@ -1073,9 +1089,15 @@ collect_text_hierarchy_ranges :: proc(text: string, sel: SelectionRange, allocat
 	lb := bounds[line]
 	trimmed_start := lb.start + leading_indent_bytes(text, lb)
 	if trimmed_start < lb.end {
-		append(&candidates, TextRange{start = trimmed_start, end = lb.end})
+		trimmed_line := TextRange{start = trimmed_start, end = lb.end}
+		if !crosses_structural_boundary(trimmed_line, structural) {
+			append(&candidates, trimmed_line)
+		}
 	}
-	append(&candidates, TextRange{start = lb.start, end = lb.end})
+	full_line := TextRange{start = lb.start, end = lb.end}
+	if !crosses_structural_boundary(full_line, structural) {
+		append(&candidates, full_line)
+	}
 
 	// 段落范围（以空行分隔连续非空行）
 	para_start := line
@@ -1087,7 +1109,10 @@ collect_text_hierarchy_ranges :: proc(text: string, sel: SelectionRange, allocat
 		para_end += 1
 	}
 	if para_end >= para_start {
-		append(&candidates, TextRange{start = bounds[para_start].start, end = bounds[para_end].end})
+		para_range := TextRange{start = bounds[para_start].start, end = bounds[para_end].end}
+		if !crosses_structural_boundary(para_range, structural) {
+			append(&candidates, para_range)
+		}
 	}
 
 	if len(text) > 0 {
@@ -1104,12 +1129,16 @@ compute_expanded_selection :: proc(text: string, sel: SelectionRange, lang: ^Lan
 		non_code = lang.get_non_code_ranges(lang.user_data, text, context.temp_allocator)
 	}
 
-	candidates := make([dynamic]TextRange, context.temp_allocator)
-	for r in collect_text_hierarchy_ranges(text, sel, context.temp_allocator) do append(&candidates, r)
-	for r in collect_bracket_pair_ranges(text, non_code, context.temp_allocator) do append(&candidates, r)
+	// 先收集配对括号与 AST 作用域，再用它们过滤掉跨块边界的半截行级/段落候选
+	structural := make([dynamic]TextRange, context.temp_allocator)
+	for r in collect_bracket_pair_ranges(text, non_code, context.temp_allocator) do append(&structural, r)
 	if lang != nil && lang.supports_ast && lang.get_ast_scopes != nil {
-		for r in lang.get_ast_scopes(lang.user_data, text, ordered, context.temp_allocator) do append(&candidates, r)
+		for r in lang.get_ast_scopes(lang.user_data, text, ordered, context.temp_allocator) do append(&structural, r)
 	}
+
+	candidates := make([dynamic]TextRange, context.temp_allocator)
+	for r in collect_text_hierarchy_ranges(text, sel, structural[:], context.temp_allocator) do append(&candidates, r)
+	for r in structural do append(&candidates, r)
 
 	cur_len := ordered.end - ordered.start
 	best: TextRange

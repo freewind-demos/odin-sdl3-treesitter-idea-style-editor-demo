@@ -198,6 +198,50 @@ test_treesitter_multilang_ast_outline_and_brackets :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_expand_selection_near_brace_skips_half_line :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	src := "export class OrderRenderer {\n  private readonly badge: string\n\n  constructor(b: string) {\n    this.badge = b\n  }\n}\n"
+	brace_idx := strings.index(src, "{")
+	close_idx := strings.last_index(src, "}")
+
+	// 1. 光标紧贴 `{` 后面（export class OrderRenderer {|）：第 1 步扩选应直接选中 `{}` 内部，绝不能选中半截标题行
+	state := engine.create_editor_state(src, ts_lang)
+	defer engine.destroy_editor_state(&state)
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(brace_idx + 1)
+
+	engine.execute_command(&state, .ExpandSelection, false, ts_lang)
+	testing.expect_value(t, state.selections[0].anchor, brace_idx + 1)
+	testing.expect_value(t, state.selections[0].active, close_idx)
+
+	// 第 2 步扩选应扩展到包含 `{` 与 `}` 的完整 class_body
+	engine.execute_command(&state, .ExpandSelection, false, ts_lang)
+	testing.expect_value(t, state.selections[0].anchor, brace_idx)
+	testing.expect_value(t, state.selections[0].active, close_idx + 1)
+
+	// 2. 光标紧贴 `{` 前面（export class OrderRenderer |{）：跳过孤立单字符 `{` 标点叶节点，直接选中 `{ ... }` 块
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(brace_idx)
+	engine.execute_command(&state, .ExpandSelection, false, ts_lang)
+	testing.expect_value(t, state.selections[0].anchor, brace_idx)
+	testing.expect_value(t, state.selections[0].active, close_idx + 1)
+
+	// 3. 光标紧贴结尾 `}` 后面（}|）：同样跳过孤立 `}` 与尾括号半行，直接选中 `{ ... }` 块
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(close_idx + 1)
+	engine.execute_command(&state, .ExpandSelection, false, ts_lang)
+	testing.expect_value(t, state.selections[0].anchor, brace_idx)
+	testing.expect_value(t, state.selections[0].active, close_idx + 1)
+}
+
+@(test)
 test_plain_text_capability_pruning :: proc(t: ^testing.T) {
 	reg := lang.create_language_registry()
 	lang.bind_language_registry_pointers(&reg)

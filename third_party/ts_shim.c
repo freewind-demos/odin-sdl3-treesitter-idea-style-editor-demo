@@ -185,25 +185,29 @@ uint32_t ts_shim_collect_ast_scopes(
         uint32_t s = ts_node_start_byte(cur);
         uint32_t e = ts_node_end_byte(cur);
         if (e > s) {
-            out_ranges[count].start_byte = s;
-            out_ranges[count].end_byte = e;
-            count += 1;
+            // 跳过单字符匿名标点叶节点（如孤立的 { } ( ) [ ]），避免紧贴括号时优先选中单个标点字符
+            bool is_single_anon_punct = !ts_node_is_named(cur) && (e - s == 1) && ts_node_child_count(cur) == 0;
+            if (!is_single_anon_punct) {
+                out_ranges[count].start_byte = s;
+                out_ranges[count].end_byte = e;
+                count += 1;
 
-            // 若节点由成对定界符包裹，则额外加入剥离首尾定界符的内部范围
-            if (text && e - s >= 2 && e <= text_len) {
-                char first = text[s];
-                char last = text[e - 1];
-                bool paired =
-                    (first == '{' && last == '}') ||
-                    (first == '(' && last == ')') ||
-                    (first == '[' && last == ']') ||
-                    (first == '"' && last == '"') ||
-                    (first == '\'' && last == '\'') ||
-                    (first == '`' && last == '`');
-                if (paired && count < max_ranges) {
-                    out_ranges[count].start_byte = s + 1;
-                    out_ranges[count].end_byte = e - 1;
-                    count += 1;
+                // 若节点由成对定界符包裹，则额外加入剥离首尾定界符的内部范围
+                if (text && e - s >= 2 && e <= text_len) {
+                    char first = text[s];
+                    char last = text[e - 1];
+                    bool paired =
+                        (first == '{' && last == '}') ||
+                        (first == '(' && last == ')') ||
+                        (first == '[' && last == ']') ||
+                        (first == '"' && last == '"') ||
+                        (first == '\'' && last == '\'') ||
+                        (first == '`' && last == '`');
+                    if (paired && count < max_ranges) {
+                        out_ranges[count].start_byte = s + 1;
+                        out_ranges[count].end_byte = e - 1;
+                        count += 1;
+                    }
                 }
             }
         }
