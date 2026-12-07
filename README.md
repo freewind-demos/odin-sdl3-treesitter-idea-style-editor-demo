@@ -36,6 +36,7 @@ bash scripts/run.sh
 - 在 macOS 上通过 SDL3 的物理扫描码 `SDL_Scancode` 与修饰位 `SDL_Keymod` 捕获按键，避免按住 `Option` 键导致字符变形（如 `Opt+L`、`Opt+Y`）或系统浏览器抢占 `Cmd+F12`、`Cmd+Shift+[`、`Cmd+R` 等组合键的问题。
 - 字体渲染采用 `vendor:stb/truetype` 动态加载 macOS 系统等宽字体（`Menlo.ttc` / `SFNSMono.ttf`）与中文回退字体（`PingFang.ttc` / `STHeiti Medium.ttc`），并按 Retina Display Scale 实时光栅化至 GPU 图集；中英文混排光标定位与 `SDL_SetTextInputArea` 输入法候选窗跟随均已精确对齐。
 - 切换到 `Plain Text` 模式时，依赖语言语义端口的 `Cmd+/`（行注释）、`Alt+Cmd+L`（格式化）、`Cmd+F12` / `Ctrl+Up` / `Ctrl+Down`（大纲）会自动停用并在右侧 Keymap 面板中标记为「裁剪」，不再拦截按键。
+- 所有自定义快捷键与“跳转选中”控制符设置统一读写当前仓库根目录下的 `keymap.json`（优先由编译期 `#directory` 向上定位仓库根，并支持从工作目录向上查找 `.git` / `README.md` 回落），不写入系统全局 `~/.config`。
 
 ## 教程
 
@@ -51,7 +52,7 @@ bash scripts/run.sh
 
 3. **关键代码解读**
    - `third_party/ts_shim.c`：ABI 安全的 C 桥接层，封装 `ts_query_cursor_next_capture` 高亮捕获、`ts_node_descendant_for_byte_range` 向上回溯 AST 作用域、非递归 `TSTreeCursor` 收集注释/字符串区间以及四语言大纲节点提取。
-   - `src/engine/types.odin` 与 `src/engine/keymap.odin`：33 条命令定义、`LanguageSemantics` 能力端口、`match_command` 双轮匹配算法与 `find_conflicts` 冲突检测。
+   - `src/engine/types.odin`、`src/engine/keymap.odin` 与 `src/engine/keymap_store.odin`：33 条命令定义、`LanguageSemantics` 能力端口、`match_command` 双轮匹配算法、`find_conflicts` 冲突检测以及仓库根 `keymap.json` 读写持久化。
    - `src/engine/doc_ops.odin` 与 `src/engine/state_machine.odin`：UTF-8 安全的 Smart Home、词边界导航、行级编辑、可逆列光标、匹配项多光标、括号跳转与 200 步 Undo/Redo 状态机。
    - `src/lang/languages.odin`：将 TypeScript、Python、Rust、Go 绑定到 Tree-sitter C 桥接层并带文本缓存，同时提供 `Plain Text` 无 AST 退化实现与花括号格式化器。
    - `src/ui/font_atlas.odin`、`src/ui/editor_view.odin` 与 `src/ui/panels.odin`：HiDPI 字体纹理图集与 CJK 回退、代码编辑器多图层渲染、鼠标拖选与 `Alt+Click` 多光标、内嵌工具条与浮层以及右侧单个快捷键实时录制面板。

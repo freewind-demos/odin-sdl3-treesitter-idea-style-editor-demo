@@ -1,0 +1,213 @@
+{
+  "has_selection_modifier": true,
+  "selection_modifier": "shift",
+  "bindings": {
+    "CloneCaretAbove": {
+      "key": "Up",
+      "modifiers": [
+        "ctrl",
+        "shift"
+      ]
+    },
+    "CloneCaretBelow": {
+      "key": "Down",
+      "modifiers": [
+        "ctrl",
+        "shift"
+      ]
+    },
+    "CollapseToSingleCursor": {
+      "key": "Escape",
+      "modifiers": [
+
+      ]
+    },
+    "DeleteLine": {
+      "key": "Y",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "DuplicateLine": {
+      "key": "D",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "ExpandSelection": {
+      "key": "E",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "FormatCode": {
+      "key": "L",
+      "modifiers": [
+        "alt",
+        "meta"
+      ]
+    },
+    "GotoLine": {
+      "key": "G",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "InsertLineAbove": {
+      "key": "Return",
+      "modifiers": [
+        "shift",
+        "meta"
+      ]
+    },
+    "InsertLineBelow": {
+      "key": "Return",
+      "modifiers": [
+        "shift"
+      ]
+    },
+    "JoinLines": {
+      "key": "J",
+      "modifiers": [
+        "shift",
+        "meta"
+      ]
+    },
+    "JumpToEnclosingOpenBracket": {
+      "key": "LeftBracket",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "JumpToInnerBracket": {
+      "key": "LeftBracket",
+      "modifiers": [
+        "shift",
+        "meta"
+      ]
+    },
+    "JumpToMatchingBracket": {
+      "key": "RightBracket",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "MoveLineDown": {
+      "key": "Down",
+      "modifiers": [
+        "alt"
+      ]
+    },
+    "MoveLineUp": {
+      "key": "Up",
+      "modifiers": [
+        "alt"
+      ]
+    },
+    "MoveToFileEnd": {
+      "key": "Down",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "MoveToFileStart": {
+      "key": "Up",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "MoveToLineEnd": {
+      "key": "Right",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "MoveToLineStart": {
+      "key": "Left",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "MoveWordLeft": {
+      "key": "Left",
+      "modifiers": [
+        "alt"
+      ]
+    },
+    "MoveWordRight": {
+      "key": "Right",
+      "modifiers": [
+        "alt"
+      ]
+    },
+    "NextOutlineItem": {
+      "key": "Down",
+      "modifiers": [
+        "ctrl"
+      ]
+    },
+    "OpenFind": {
+      "key": "F",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "OpenReplace": {
+      "key": "R",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "PrevOutlineItem": {
+      "key": "Up",
+      "modifiers": [
+        "ctrl"
+      ]
+    },
+    "SelectAllOccurrences": {
+      "key": "G",
+      "modifiers": [
+        "ctrl",
+        "meta"
+      ]
+    },
+    "SelectNextOccurrence": {
+      "key": "G",
+      "modifiers": [
+        "ctrl"
+      ]
+    },
+    "ShowOutline": {
+      "key": "F12",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "ShrinkSelection": {
+      "key": "E",
+      "modifiers": [
+        "shift",
+        "meta"
+      ]
+    },
+    "SplitLine": {
+      "key": "Return",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "ToggleLineComment": {
+      "key": "Slash",
+      "modifiers": [
+        "meta"
+      ]
+    },
+    "UnselectOccurrence": {
+      "key": "G",
+      "modifiers": [
+        "ctrl",
+        "shift"
+      ]
+    }
+  }
+}

@@ -5,6 +5,8 @@ package tests
 
 import "../src/engine"
 import "../src/lang"
+import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:testing"
 
@@ -286,4 +288,27 @@ test_keymap_exact_priority_and_conflict_detection :: proc(t: ^testing.T) {
 	conflicts := engine.find_conflicts(bindings, .DuplicateLine, nil, context.temp_allocator)
 	testing.expect_value(t, len(conflicts), 1)
 	testing.expect_value(t, conflicts[0], engine.CommandId.DeleteLine)
+}
+
+@(test)
+test_repo_keymap_json_persistence :: proc(t: ^testing.T) {
+	// 验证默认推导路径指向当前仓库根目录下的 keymap.json
+	repo_keymap := engine.resolve_keymap_path(context.temp_allocator)
+	testing.expect(t, strings.has_suffix(repo_keymap, "odin-sdl3-treesitter-idea-style-editor-demo/keymap.json"), "应定位到仓库根目录 keymap.json")
+
+	// 在临时文件上测试写入与读取往返一致性
+	tmp_path := filepath.join({os.get_current_directory(context.temp_allocator), "build", "test_keymap.json"}, context.temp_allocator)
+	defer os.remove(tmp_path)
+
+	bindings := engine.create_default_bindings()
+	bindings[.DuplicateLine] = engine.kb(.K, {.Alt, .Meta})
+	ok_save := engine.save_keymap_to_file(tmp_path, bindings, true, .Alt)
+	testing.expect(t, ok_save, "写入 keymap.json 应成功")
+
+	loaded, has_mod, sel_mod, ok_load := engine.load_keymap_from_file(tmp_path)
+	testing.expect(t, ok_load, "读取 keymap.json 应成功")
+	testing.expect_value(t, has_mod, true)
+	testing.expect_value(t, sel_mod, engine.KeyModifier.Alt)
+	testing.expect_value(t, loaded[.DuplicateLine].key, engine.PhysicalKey.K)
+	testing.expect(t, loaded[.DuplicateLine].modifiers == {.Alt, .Meta}, "修饰键应还原一致")
 }

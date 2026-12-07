@@ -64,6 +64,7 @@ handle_panel_action :: proc(
 	state: ^engine.EditorState,
 	lang_reg: ^lang.LanguageRegistry,
 	atlas: ^ui.FontAtlas,
+	keymap_path: string,
 	win_w, win_h: f32,
 ) {
 	cur_lang := &lang_reg.languages[state.language_index]
@@ -106,6 +107,7 @@ handle_panel_action :: proc(
 			case .Meta:  state.has_selection_modifier = false
 			}
 		}
+		_ = engine.save_keymap_to_file(keymap_path, state.bindings, state.has_selection_modifier, state.selection_modifier)
 		state.last_triggered_command = "切换跳转选中修饰键"
 
 	case .ResetAllBindings:
@@ -113,6 +115,7 @@ handle_panel_action :: proc(
 		state.bindings = engine.create_default_bindings()
 		state.has_selection_modifier = true
 		state.selection_modifier = .Shift
+		_ = engine.save_keymap_to_file(keymap_path, state.bindings, state.has_selection_modifier, state.selection_modifier)
 		state.last_triggered_command = "恢复全部默认快捷键"
 
 	case .TriggerCommandRow:
@@ -135,6 +138,7 @@ handle_panel_action :: proc(
 	case .ResetSingleBinding:
 		ui_state.recording_active = false
 		state.bindings[hb.cmd_id] = engine.COMMAND_SPECS[hb.cmd_id].default_binding
+		_ = engine.save_keymap_to_file(keymap_path, state.bindings, state.has_selection_modifier, state.selection_modifier)
 		state.last_triggered_command = fmt.aprintf("重置「%s」", engine.COMMAND_SPECS[hb.cmd_id].title, allocator = context.temp_allocator)
 
 	case .FocusFindInput:
@@ -217,6 +221,17 @@ main :: proc() {
 	state := engine.create_editor_state(lang_reg.languages[0].sample_code, &lang_reg.languages[0])
 	defer engine.destroy_editor_state(&state)
 
+	// 从仓库根目录下的 keymap.json 加载持久化键位；若尚不存在则生成默认配置
+	keymap_path := engine.resolve_keymap_path()
+	defer delete(keymap_path)
+	if loaded_bindings, has_mod, sel_mod, ok := engine.load_keymap_from_file(keymap_path); ok {
+		state.bindings = loaded_bindings
+		state.has_selection_modifier = has_mod
+		state.selection_modifier = sel_mod
+	} else {
+		_ = engine.save_keymap_to_file(keymap_path, state.bindings, state.has_selection_modifier, state.selection_modifier)
+	}
+
 	ui_state := ui.EditorUIState{
 		blink_start_ticks = sdl3.GetTicks(),
 	}
@@ -272,7 +287,7 @@ main :: proc() {
 
 					// 优先匹配浮层、工具栏与右侧 Keymap 面板热区
 					if hb, hit := ui.hit_test_panels(&hit_reg, mx, my); hit {
-						handle_panel_action(hb, &ui_state, &state, &lang_reg, &atlas, win_w, win_h)
+						handle_panel_action(hb, &ui_state, &state, &lang_reg, &atlas, keymap_path, win_w, win_h)
 					} else if ui.point_in_rect(mx, my, editor_rect) {
 						ui_state.recording_active = false
 						mods := ui.sdl_keymod_to_modifiers(sdl3.GetModState())
@@ -371,6 +386,7 @@ main :: proc() {
 					}
 					state.bindings[ui_state.recording_cmd] = engine.KeyBinding{key = phys_key, modifiers = mods}
 					ui_state.recording_active = false
+					_ = engine.save_keymap_to_file(keymap_path, state.bindings, state.has_selection_modifier, state.selection_modifier)
 					conflict := engine.format_conflict_summary(state.bindings, ui_state.recording_cmd, cur_lang, context.temp_allocator)
 					if len(conflict) > 0 {
 						state.last_triggered_command = conflict
