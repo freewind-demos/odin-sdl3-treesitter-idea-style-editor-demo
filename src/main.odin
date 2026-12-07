@@ -235,8 +235,10 @@ main :: proc() {
 		editor_rect := ui.get_editor_area_rect(win_w, win_h)
 		now_ticks := sdl3.GetTicks()
 
+		// 阻塞等待最多 50ms（无事件时大幅降低 CPU 占用，有输入时立即唤醒并排空队列）
 		ev: sdl3.Event
-		for sdl3.PollEvent(&ev) {
+		has_ev := sdl3.WaitEventTimeout(&ev, 50)
+		for ; has_ev; has_ev = sdl3.PollEvent(&ev) {
 			#partial switch ev.type {
 			case .QUIT, .WINDOW_CLOSE_REQUESTED:
 				running = false
