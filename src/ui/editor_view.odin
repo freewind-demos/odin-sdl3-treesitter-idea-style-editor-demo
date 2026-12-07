@@ -229,7 +229,11 @@ render_editor_view :: proc(
 	if (state.active_overlay == .Find || state.active_overlay == .Replace) && len(state.find_query) > 0 {
 		matches := engine.search_ranges(state.find_query, state.text, context.temp_allocator)
 		for mr, idx in matches {
-			col := (idx == state.active_find_index) ? COL_FIND_ACTIVE : COL_FIND_MATCH
+			// 显式分支避免 Odin -o:speed 对 [4]u8 颜色常量三元表达式的误优化
+			col := COL_FIND_MATCH
+			if idx == state.active_find_index {
+				col = COL_FIND_ACTIVE
+			}
 			draw_range_highlight(renderer, atlas, state.text, bounds, code_origin_x, code_origin_y, mr, col)
 		}
 	}
@@ -295,7 +299,11 @@ render_editor_view :: proc(
 			px, py := offset_to_xy(atlas, state.text, bounds, sel.active)
 			cx := code_origin_x + px + (idx == 0 ? pre_shift : 0)
 			cy := code_origin_y + py + 2
-			caret_col := (idx == 0) ? COL_CARET_PRIMARY : COL_CARET_SECONDARY
+			// 显式分支规避 -o:speed 下 [4]u8 常量三元赋值偶发 alpha=0 导致光标不可见
+			caret_col := COL_CARET_SECONDARY
+			if idx == 0 {
+				caret_col = COL_CARET_PRIMARY
+			}
 			if !state.editor_focused do caret_col.a = 110
 			fill_rect(renderer, Rect{x = cx, y = cy, w = 2.0, h = LINE_HEIGHT - 4}, caret_col)
 		}
@@ -323,7 +331,10 @@ render_editor_view :: proc(
 		}
 		num_str := fmt.aprintf("%d", line_idx + 1, allocator = context.temp_allocator)
 		num_w := measure_text_width(atlas, num_str, .Small)
-		col := (line_idx == primary_line) ? COL_GUTTER_ACTIVE : COL_GUTTER_TEXT
+		col := COL_GUTTER_TEXT
+		if line_idx == primary_line {
+			col = COL_GUTTER_ACTIVE
+		}
 		draw_text(atlas, num_str, gutter_rect.x + GUTTER_WIDTH - 12 - num_w, ly + 2, .Small, col)
 	}
 	clear_clip_rect(renderer)

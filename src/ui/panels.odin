@@ -237,7 +237,11 @@ render_find_replace_bar :: proc(
 	// 查找输入行
 	find_input := Rect{x = x + 10, y = y + 7, w = 210, h = 26}
 	fill_rect(renderer, find_input, COL_BG_INPUT)
-	stroke_rect(renderer, find_input, ui.find_focus_field == .Find ? COL_BORDER_ACCENT : COL_BORDER)
+	find_border := COL_BORDER
+	if ui.find_focus_field == .Find {
+		find_border = COL_BORDER_ACCENT
+	}
+	stroke_rect(renderer, find_input, find_border)
 	set_clip_rect(renderer, find_input)
 	if len(state.find_query) > 0 {
 		draw_text(atlas, state.find_query, find_input.x + 6, find_input.y + 4, .Small, COL_TEXT_PRIMARY)
@@ -262,7 +266,11 @@ render_find_replace_bar :: proc(
 	if is_replace {
 		rep_input := Rect{x = x + 10, y = y + 41, w = 210, h = 26}
 		fill_rect(renderer, rep_input, COL_BG_INPUT)
-		stroke_rect(renderer, rep_input, ui.find_focus_field == .Replace ? COL_BORDER_ACCENT : COL_BORDER)
+		rep_border := COL_BORDER
+		if ui.find_focus_field == .Replace {
+			rep_border = COL_BORDER_ACCENT
+		}
+		stroke_rect(renderer, rep_input, rep_border)
 		set_clip_rect(renderer, rep_input)
 		if len(state.replace_query) > 0 {
 			draw_text(atlas, state.replace_query, rep_input.x + 6, rep_input.y + 4, .Small, COL_TEXT_PRIMARY)
@@ -449,7 +457,13 @@ render_keymap_sidebar :: proc(
 				}
 
 				// 左侧命令名称（点击可直接在编辑器中执行该命令）
-				title_col := !enabled ? COL_TEXT_DIM : (has_conflict ? COL_CONFLICT_TEXT : COL_TEXT_PRIMARY)
+				// 显式赋值避免 Odin -o:speed 下 [4]u8 颜色三元表达式损坏 RGBA 通道
+				title_col := COL_TEXT_PRIMARY
+				if !enabled {
+					title_col = COL_TEXT_DIM
+				} else if has_conflict {
+					title_col = COL_CONFLICT_TEXT
+				}
 				draw_text(atlas, spec.title, sx + 12, cy + 5, .Small, title_col)
 
 				// 若处于已裁剪状态或冲突状态，展示紧凑状态提示
@@ -464,12 +478,28 @@ render_keymap_sidebar :: proc(
 					right_pad := is_custom ? f32(34) : f32(12)
 					badge_r := Rect{x = win_w - bw - right_pad, y = cy + 3, w = bw, h = 22}
 
-					bg := is_recording ? COL_RECORDING_BG : (has_conflict ? COL_CONFLICT_BG : COL_BADGE_BG)
-					bd := is_recording ? COL_RECORDING_BORDER : (has_conflict ? COL_CONFLICT_TEXT : (is_custom ? COL_ACCENT_BLUE : COL_BORDER))
+					bg := COL_BADGE_BG
+					if is_recording {
+						bg = COL_RECORDING_BG
+					} else if has_conflict {
+						bg = COL_CONFLICT_BG
+					}
+					bd := COL_BORDER
+					if is_recording {
+						bd = COL_RECORDING_BORDER
+					} else if has_conflict {
+						bd = COL_CONFLICT_TEXT
+					} else if is_custom {
+						bd = COL_ACCENT_BLUE
+					}
 					fill_rect(renderer, badge_r, bg)
 					stroke_rect(renderer, badge_r, bd)
 					tw := measure_text_width(atlas, badge_text, .Small)
-					draw_text(atlas, badge_text, badge_r.x + (bw - tw) * 0.5, badge_r.y + 2, .Small, is_recording ? Color{255, 224, 140, 255} : COL_TEXT_PRIMARY)
+					badge_fg := COL_TEXT_PRIMARY
+					if is_recording {
+						badge_fg = Color{255, 224, 140, 255}
+					}
+					draw_text(atlas, badge_text, badge_r.x + (bw - tw) * 0.5, badge_r.y + 2, .Small, badge_fg)
 
 					// 若已被自定义修改，在右侧显示单键重置按钮 "↺"
 					if is_custom {

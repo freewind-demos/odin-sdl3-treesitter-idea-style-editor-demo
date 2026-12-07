@@ -516,7 +516,7 @@ main :: proc() {
 
 		// 重置热区并逐层绘制界面
 		ui.reset_hit_boxes(&hit_reg)
-		sdl3.SetRenderDrawColor(renderer, ui.COL_BG_ROOT.r, ui.COL_BG_ROOT.g, ui.COL_BG_ROOT.b, 255)
+		ui.set_draw_color(renderer, ui.COL_BG_ROOT)
 		sdl3.RenderClear(renderer)
 
 		ui.render_editor_view(renderer, &atlas, &ui_state, &state, cur_lang, win_w, win_h, now_ticks)

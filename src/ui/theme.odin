@@ -90,20 +90,31 @@ point_in_rect :: proc(px, py: f32, r: Rect) -> bool {
 	return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h
 }
 
+// 统一使用 SetRenderDrawColorFloat，避免 Odin -o:speed 下 u8 四参传递丢失 R 通道导致颜色发青或隐身
+set_draw_color :: proc(renderer: ^sdl3.Renderer, col: Color) {
+	sdl3.SetRenderDrawColorFloat(
+		renderer,
+		f32(col.r) / 255.0,
+		f32(col.g) / 255.0,
+		f32(col.b) / 255.0,
+		f32(col.a) / 255.0,
+	)
+}
+
 fill_rect :: proc(renderer: ^sdl3.Renderer, r: Rect, col: Color) {
-	sdl3.SetRenderDrawColor(renderer, col.r, col.g, col.b, col.a)
+	set_draw_color(renderer, col)
 	sr := sdl3.FRect{x = r.x, y = r.y, w = r.w, h = r.h}
 	sdl3.RenderFillRect(renderer, &sr)
 }
 
 stroke_rect :: proc(renderer: ^sdl3.Renderer, r: Rect, col: Color) {
-	sdl3.SetRenderDrawColor(renderer, col.r, col.g, col.b, col.a)
+	set_draw_color(renderer, col)
 	sr := sdl3.FRect{x = r.x, y = r.y, w = r.w, h = r.h}
 	sdl3.RenderRect(renderer, &sr)
 }
 
 draw_line :: proc(renderer: ^sdl3.Renderer, x1, y1, x2, y2: f32, col: Color) {
-	sdl3.SetRenderDrawColor(renderer, col.r, col.g, col.b, col.a)
+	set_draw_color(renderer, col)
 	sdl3.RenderLine(renderer, x1, y1, x2, y2)
 }
 
