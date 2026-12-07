@@ -4,7 +4,6 @@
 package ui
 
 import "../engine"
-import "core:c"
 import "core:fmt"
 import "core:strings"
 import sdl3 "vendor:sdl3"

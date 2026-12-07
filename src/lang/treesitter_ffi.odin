@@ -3,7 +3,6 @@
 
 package lang
 
-import "core:c"
 
 // 链接预先编译好的 Tree-sitter 静态库（包含核心、TS、Python、Rust、Go 解析器）
 foreign import ts_bundle "../../build/libtree_sitter_bundle.a"

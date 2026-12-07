@@ -6,7 +6,6 @@ package ui
 import "../engine"
 import "../lang"
 import "core:fmt"
-import "core:strings"
 import sdl3 "vendor:sdl3"
 
 // 界面可点击交互动作类型

@@ -468,6 +468,66 @@ delete_lines :: proc(text: string, selections: []SelectionRange, allocator := co
 	}
 }
 
+// 按 IDEA 惯例提取剪贴板文本：存在非空选区时用换行拼接各选区文本；
+// 全部光标折叠时复制去重后按行号升序的整行文本，每行都带末尾换行符
+extract_clipboard_text :: proc(text: string, selections: []SelectionRange, allocator := context.allocator) -> string {
+	norm := normalize_selections(selections, text, context.temp_allocator)
+	parts := make([dynamic]string, context.temp_allocator)
+	for sel in norm {
+		if sel.anchor == sel.active do continue
+		r := to_ordered_range(sel, text)
+		append(&parts, text[r.start:r.end])
+	}
+	if len(parts) > 0 {
+		return strings.join(parts[:], "\n", allocator)
+	}
+
+	// 完全空文档没有任何行内容可复制，直接返回空串
+	if len(text) == 0 do return strings.clone("", allocator)
+
+	// 光标所在行按行号升序去重：多个光标落在同一行时只复制一次
+	bounds := compute_line_bounds(text, context.temp_allocator)
+	for line in unique_selected_lines(text, norm, context.temp_allocator) {
+		append(&parts, text[bounds[line].start:bounds[line].end])
+	}
+	return strings.concatenate({strings.join(parts[:], "\n", context.temp_allocator), "\n"}, allocator)
+}
+
+// 剪切：剪贴板文本与复制共用同一套提取规则；全部光标折叠时按整行删除，
+// 存在非空选区时只移除选区区间，折叠光标仅随前面的删除左移，不做额外退格
+cut_text :: proc(text: string, selections: []SelectionRange, allocator := context.allocator) -> TextEditResult {
+	norm := normalize_selections(selections, text, context.temp_allocator)
+	has_selection := false
+	for sel in norm {
+		if sel.anchor != sel.active {
+			has_selection = true
+			break
+		}
+	}
+	if !has_selection {
+		return delete_lines(text, norm, allocator)
+	}
+
+	b := strings.builder_make(allocator)
+	cursor := 0
+	next_sels := make([]SelectionRange, len(norm), context.temp_allocator)
+	for sel, i in norm {
+		r := to_ordered_range(sel, text)
+		start := max(r.start, cursor)
+		strings.write_string(&b, text[cursor:start])
+		// 折叠光标保留自身落点：移除后位置就是当前写入位置
+		next_sels[i] = collapsed(strings.builder_len(b))
+		cursor = max(cursor, r.end)
+	}
+	strings.write_string(&b, text[cursor:])
+
+	new_text := strings.to_string(b)
+	return TextEditResult{
+		text = new_text,
+		selections = normalize_selections(next_sels, new_text, allocator),
+	}
+}
+
 // 复制当前行到下方（Cmd+D）
 duplicate_lines :: proc(text: string, selections: []SelectionRange, allocator := context.allocator) -> TextEditResult {
 	lines := split_lines_dyn(text, context.temp_allocator)

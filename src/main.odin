@@ -35,28 +35,6 @@ append_owned_string :: proc(s: ^string, extra: string) {
 	s^ = next
 }
 
-// 获取当前选中文本（若多光标或单光标均未选中，则返回光标所在行文本）
-collect_copy_text :: proc(state: ^engine.EditorState, allocator := context.temp_allocator) -> string {
-	norm := engine.normalize_selections(state.selections, state.text, context.temp_allocator)
-	parts := make([dynamic]string, context.temp_allocator)
-	has_any_sel := false
-	for sel in norm {
-		if sel.anchor != sel.active {
-			has_any_sel = true
-			r := engine.to_ordered_range(sel, state.text)
-			append(&parts, state.text[r.start:r.end])
-		}
-	}
-	if has_any_sel {
-		return strings.join(parts[:], "\n", allocator)
-	}
-	// 无选区时复制主光标整行
-	bounds := engine.compute_line_bounds(state.text, context.temp_allocator)
-	line, _ := engine.line_and_column(norm[0].active, state.text)
-	b := bounds[line]
-	return strings.concatenate({state.text[b.start:b.end], "\n"}, allocator)
-}
-
 // 处理顶部、浮层与右侧 Keymap 面板的热区点击动作
 handle_panel_action :: proc(
 	hb: ui.HitBox,
@@ -478,32 +456,20 @@ main :: proc() {
 				}
 
 				// 4. 剪贴板快捷键（Cmd+C / Cmd+X / Cmd+V）
+				// 此处不对是否选区做任何前置拦截：无选区时也要能写入系统剪贴板
 				if mods == {.Meta} && state.editor_focused && state.active_overlay != .Outline {
 					if phys_key == .C {
-						txt := collect_copy_text(&state)
-						cstr := strings.clone_to_cstring(txt, context.temp_allocator)
-						sdl3.SetClipboardText(cstr)
+						// 有选区时拼接选区文本，全部光标折叠时按 IDEA 惯例复制去重后的整行
+						txt := engine.copy_at_carets(&state, context.temp_allocator)
+						sdl3.SetClipboardText(strings.clone_to_cstring(txt, context.temp_allocator))
 						state.last_triggered_command = "复制"
 						skip_next_text_input = true
 						continue
 					}
 					if phys_key == .X {
-						txt := collect_copy_text(&state)
-						cstr := strings.clone_to_cstring(txt, context.temp_allocator)
-						sdl3.SetClipboardText(cstr)
-						has_sel := false
-						for s in state.selections {
-							if s.anchor != s.active {
-								has_sel = true
-								break
-							}
-						}
-						if has_sel {
-							engine.insert_text_at_carets(&state, "", cur_lang, "剪切")
-						} else {
-							engine.execute_command(&state, .DeleteLine, false, cur_lang)
-							state.last_triggered_command = "剪切整行"
-						}
+						// 剪切与复制共用同一套提取规则，文本变更由引擎压入撤销历史
+						txt := engine.cut_at_carets(&state, cur_lang)
+						sdl3.SetClipboardText(strings.clone_to_cstring(txt, context.temp_allocator))
 						ui.ensure_primary_caret_visible(&atlas, &ui_state, win_w, win_h, &state)
 						skip_next_text_input = true
 						continue

@@ -268,6 +268,145 @@ test_plain_text_capability_pruning :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_line_copy_without_selection :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+
+	state := engine.create_editor_state("alpha\nbeta\ngamma", &reg.languages[0])
+	defer engine.destroy_editor_state(&state)
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(8) // 落在第二行 "beta" 内部
+
+	// 单光标无选区：复制所在整行内容并带末尾换行，文本与光标位置均不变
+	clip := engine.copy_at_carets(&state, context.temp_allocator)
+	testing.expect_value(t, clip, "beta\n")
+	testing.expect_value(t, state.text, "alpha\nbeta\ngamma")
+	testing.expect_value(t, state.selections[0].active, 8)
+	// 复制只写系统剪贴板，不应压入撤销栈
+	testing.expect_value(t, len(state.undo_stack), 0)
+
+	// 完全空文档没有任何行内容，复制得到空串
+	empty_sels := make([]engine.SelectionRange, 1, context.temp_allocator)
+	empty_sels[0] = engine.collapsed(0)
+	testing.expect_value(t, engine.extract_clipboard_text("", empty_sels, context.temp_allocator), "")
+
+	// 多光标落在同一行只复制一次
+	same_line := make([]engine.SelectionRange, 2, context.temp_allocator)
+	same_line[0] = engine.collapsed(1)
+	same_line[1] = engine.collapsed(3)
+	testing.expect_value(t, engine.extract_clipboard_text("alpha\nbeta\ngamma", same_line, context.temp_allocator), "alpha\n")
+
+	// 跨行多光标（故意乱序给出）按行号升序输出，每行各带末尾换行
+	cross_line := make([]engine.SelectionRange, 2, context.temp_allocator)
+	cross_line[0] = engine.collapsed(8)
+	cross_line[1] = engine.collapsed(1)
+	testing.expect_value(t, engine.extract_clipboard_text("alpha\nbeta\ngamma", cross_line, context.temp_allocator), "alpha\nbeta\n")
+}
+
+@(test)
+test_line_cut_without_selection_and_undo :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	// 单光标无选区剪切：整行进剪贴板，该行连同换行符一起被删除
+	state := engine.create_editor_state("alpha\nbeta\ngamma", ts_lang)
+	defer engine.destroy_editor_state(&state)
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.collapsed(8)
+
+	clip := engine.cut_at_carets(&state, ts_lang)
+	testing.expect_value(t, clip, "beta\n")
+	testing.expect_value(t, state.last_triggered_command, "剪切整行")
+	testing.expect_value(t, state.text, "alpha\ngamma")
+	testing.expect_value(t, len(state.selections), 1)
+	// 光标尽量保持原列：原在 "beta" 第 2 列，删除后落在接替过来的 "gamma" 第 2 列（偏移 8）
+	testing.expect_value(t, state.selections[0].active, 8)
+
+	// Cmd+Z 完整恢复文本与光标
+	testing.expect(t, engine.undo_edit(&state, ts_lang), "剪切整行应可撤销")
+	testing.expect_value(t, state.text, "alpha\nbeta\ngamma")
+	testing.expect_value(t, state.selections[0].active, 8)
+
+	// 多光标跨行剪切：两行都进剪贴板并被删除，撤销后恢复多光标
+	state2 := engine.create_editor_state("alpha\nbeta\ngamma", ts_lang)
+	defer engine.destroy_editor_state(&state2)
+	delete(state2.selections)
+	state2.selections = make([]engine.SelectionRange, 2)
+	state2.selections[0] = engine.collapsed(1)
+	state2.selections[1] = engine.collapsed(8)
+
+	clip2 := engine.cut_at_carets(&state2, ts_lang)
+	testing.expect_value(t, clip2, "alpha\nbeta\n")
+	testing.expect_value(t, state2.text, "gamma")
+
+	testing.expect(t, engine.undo_edit(&state2, ts_lang), "多光标剪切整行应可撤销")
+	testing.expect_value(t, state2.text, "alpha\nbeta\ngamma")
+	testing.expect_value(t, len(state2.selections), 2)
+	testing.expect_value(t, state2.selections[0].active, 1)
+	testing.expect_value(t, state2.selections[1].active, 8)
+
+	// 单行文档剪切整行后清空该行，光标归零
+	state3 := engine.create_editor_state("solo", ts_lang)
+	defer engine.destroy_editor_state(&state3)
+	delete(state3.selections)
+	state3.selections = make([]engine.SelectionRange, 1)
+	state3.selections[0] = engine.collapsed(2)
+	testing.expect_value(t, engine.cut_at_carets(&state3, ts_lang), "solo\n")
+	testing.expect_value(t, state3.text, "")
+	testing.expect_value(t, state3.selections[0].active, 0)
+}
+
+@(test)
+test_selection_copy_and_cut :: proc(t: ^testing.T) {
+	reg := lang.create_language_registry()
+	lang.bind_language_registry_pointers(&reg)
+	defer lang.destroy_language_registry(&reg)
+	ts_lang := &reg.languages[0]
+
+	// 单选区复制：只取选区内容，不加末尾换行
+	single := make([]engine.SelectionRange, 1, context.temp_allocator)
+	single[0] = engine.SelectionRange{anchor = 0, active = 5}
+	testing.expect_value(t, engine.extract_clipboard_text("hello world", single, context.temp_allocator), "hello")
+
+	// 多选区复制按选区顺序用换行拼接
+	two := make([]engine.SelectionRange, 2, context.temp_allocator)
+	two[0] = engine.SelectionRange{anchor = 0, active = 5}
+	two[1] = engine.SelectionRange{anchor = 6, active = 11}
+	testing.expect_value(t, engine.extract_clipboard_text("hello world", two, context.temp_allocator), "hello\nworld")
+
+	// 带选区剪切：只移除选区区间，混在其中的折叠光标不得多做一次退格删除
+	mixed := make([]engine.SelectionRange, 2, context.temp_allocator)
+	mixed[0] = engine.SelectionRange{anchor = 0, active = 2}
+	mixed[1] = engine.collapsed(4)
+	res := engine.cut_text("abcdef", mixed, context.temp_allocator)
+	testing.expect_value(t, res.text, "cdef")
+	testing.expect_value(t, len(res.selections), 2)
+	testing.expect_value(t, res.selections[0].active, 0)
+	testing.expect_value(t, res.selections[1].active, 2)
+
+	// 带选区剪切同样可撤销，恢复文本与原选区
+	state := engine.create_editor_state("hello world", ts_lang)
+	defer engine.destroy_editor_state(&state)
+	delete(state.selections)
+	state.selections = make([]engine.SelectionRange, 1)
+	state.selections[0] = engine.SelectionRange{anchor = 0, active = 5}
+
+	testing.expect_value(t, engine.cut_at_carets(&state, ts_lang), "hello")
+	testing.expect_value(t, state.text, " world")
+	testing.expect_value(t, state.selections[0].active, 0)
+
+	testing.expect(t, engine.undo_edit(&state, ts_lang), "选区剪切应可撤销")
+	testing.expect_value(t, state.text, "hello world")
+	testing.expect_value(t, state.selections[0].anchor, 0)
+	testing.expect_value(t, state.selections[0].active, 5)
+}
+
+@(test)
 test_keymap_exact_priority_and_conflict_detection :: proc(t: ^testing.T) {
 	bindings := engine.create_default_bindings()
 

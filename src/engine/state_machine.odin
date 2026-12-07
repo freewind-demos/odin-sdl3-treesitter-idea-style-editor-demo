@@ -230,6 +230,26 @@ delete_forward_at_carets :: proc(state: ^EditorState, lang: ^LanguageSemantics) 
 	commit_text_edit(state, res, lang, "向后删除")
 }
 
+// 复制当前选区对应的剪贴板文本（IDEA 惯例：无选区时复制光标所在整行）
+copy_at_carets :: proc(state: ^EditorState, allocator := context.allocator) -> string {
+	return extract_clipboard_text(state.text, state.selections, allocator)
+}
+
+// 剪切当前选区（IDEA 惯例：无选区时剪切光标所在整行）
+// 文本变更压入撤销历史，返回的剪贴板文本分配在临时内存上，调用方需立即写入系统剪贴板
+cut_at_carets :: proc(state: ^EditorState, lang: ^LanguageSemantics) -> string {
+	clipboard := extract_clipboard_text(state.text, state.selections, context.temp_allocator)
+	has_selection := false
+	for sel in state.selections {
+		if sel.anchor != sel.active {
+			has_selection = true
+			break
+		}
+	}
+	commit_text_edit(state, cut_text(state.text, state.selections), lang, has_selection ? "剪切" : "剪切整行")
+	return clipboard
+}
+
 // 缩进或反缩进（Tab / Shift+Tab）
 indent_at_carets :: proc(state: ^EditorState, outdent: bool, lang: ^LanguageSemantics) {
 	if !outdent {
